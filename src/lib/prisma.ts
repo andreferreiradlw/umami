@@ -877,6 +877,43 @@ export function getSchema() {
   return connectionUrl.searchParams.get('schema');
 }
 
+// How long a request may wait for a pooled connection (queued behind other queries,
+// or connecting), and how long an interactive transaction (error events, identify)
+// may wait to start instead of Prisma's 2 s default maxWait. It must outlast the
+// weekly db-cleanup VACUUM FULL, which locks website_event for about a minute and
+// holds every connection whose insert is waiting on it; it matches the 2-minute
+// statement_timeout those inserts already live under. Without a bound, requests
+// would hang forever during a network or pooler outage.
+const DB_WAIT_MS = 120_000;
+
+// pg-pool size for the PrismaPg adapters (Prisma 7 ignores ?connection_limit).
+// On Vercel every function instance holds its own pool, so one connection each
+// keeps Supabase's pooler from running out of client slots. A long-running server
+// (Docker, Railway) shares one pool between collection and the dashboard, so it
+// uses pg's default of 10. DATABASE_POOL_MAX (a positive integer) overrides both.
+function getPoolSize() {
+  const max = Number(process.env.DATABASE_POOL_MAX);
+
+  if (Number.isInteger(max) && max > 0) {
+    return max;
+  }
+
+  return process.env.VERCEL ? 1 : 10;
+}
+
+function getPoolConfig(connectionString: string) {
+  return {
+    connectionString,
+    max: getPoolSize(),
+    idleTimeoutMillis: 10_000,
+    connectionTimeoutMillis: DB_WAIT_MS,
+    // Probe connections waiting on a reply, so one that dies silently mid-query
+    // (no FIN or RST) errors out and frees its pool slot instead of hanging.
+    keepAlive: true,
+    keepAliveInitialDelayMillis: 10_000,
+  };
+}
+
 function getClient() {
   const url = process.env.DATABASE_URL;
   const replicaUrl = process.env.DATABASE_REPLICA_URL;
@@ -888,14 +925,12 @@ function getClient() {
 
   const schema = getSchema();
 
-  const baseAdapter = new PrismaPg(
-    { connectionString: url, max: 1, idleTimeoutMillis: 10_000 },
-    { schema },
-  );
+  const baseAdapter = new PrismaPg(getPoolConfig(url), { schema });
 
   const baseClient = new PrismaClient({
     adapter: baseAdapter,
     errorFormat: 'pretty',
+    transactionOptions: { maxWait: DB_WAIT_MS },
     ...(logQuery ? PRISMA_LOG_OPTIONS : {}),
   });
 
@@ -909,14 +944,12 @@ function getClient() {
     return baseClient;
   }
 
-  const replicaAdapter = new PrismaPg(
-    { connectionString: replicaUrl, max: 1, idleTimeoutMillis: 10_000 },
-    { schema },
-  );
+  const replicaAdapter = new PrismaPg(getPoolConfig(replicaUrl), { schema });
 
   const replicaClient = new PrismaClient({
     adapter: replicaAdapter,
     errorFormat: 'pretty',
+    transactionOptions: { maxWait: DB_WAIT_MS },
     ...(logQuery ? PRISMA_LOG_OPTIONS : {}),
   });
 

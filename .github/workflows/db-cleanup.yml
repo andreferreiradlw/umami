@@ -174,9 +174,11 @@ jobs:
         run: |
           # VACUUM FULL takes an ACCESS EXCLUSIVE lock, so tracker writes to the
           # table being rewritten queue behind it (website_event takes about a
-          # minute), each holding a pooler connection, and fail only if the wait
-          # outlives the 2-minute statement_timeout. Kept because disk is tight;
-          # Sunday early morning is the lowest-traffic window.
+          # minute). Each waiting write holds one of the app's pool connections,
+          # and later requests queue for a free one; both fail only after 2
+          # minutes (statement_timeout, and DB_WAIT_MS in src/lib/prisma.ts).
+          # Kept because disk is tight; Sunday early morning is the
+          # lowest-traffic window.
           psql -v ON_ERROR_STOP=1 "$DATABASE_URL" -c "VACUUM FULL website_event;"
           psql -v ON_ERROR_STOP=1 "$DATABASE_URL" -c "VACUUM FULL event_data;"
           psql -v ON_ERROR_STOP=1 "$DATABASE_URL" -c "VACUUM FULL heatmap_event;"
