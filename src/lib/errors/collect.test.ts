@@ -20,7 +20,7 @@ vi.mock('@/lib/cors', () => ({ withCorsHeaders: (response: Response) => response
 vi.mock('@/lib/crypto', () => ({ secret: () => 'secret' }));
 vi.mock('@/lib/detect', () => ({
   getClientInfo: mocks.getClientInfo,
-  hasBlockedIp: () => false,
+  hasBlockedIp: async () => false,
   hasBlockedScreen: mocks.hasBlockedScreen,
 }));
 vi.mock('@/lib/errors/metrics', () => ({ recordErrorIngestion: mocks.recordErrorIngestion }));

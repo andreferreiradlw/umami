@@ -74,7 +74,7 @@ export async function collectError(request: Request, payload: ErrorPayload) {
     if (hasBlockedScreen(payload.screen)) {
       return respond(json({ ok: false, reason: 'bot' }), 'blocked');
     }
-    if (hasBlockedIp(info.ip)) return respond(forbidden());
+    if (await hasBlockedIp(info.ip)) return respond(forbidden());
     if (!(await consumeErrorQuota(payload.website))) {
       return respond(
         Response.json(
